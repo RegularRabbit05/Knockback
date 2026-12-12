@@ -74,6 +74,7 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoopGroup;
+import io.papermc.pearl.console.log4j.ConsoleShutdown;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -405,14 +406,14 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
       if (!configuration.validate()) {
         logger.error("Your configuration is invalid. Velocity will not start up until the errors "
             + "are resolved.");
-        LogManager.shutdown();
+        ConsoleShutdown.shutdown();
         System.exit(1);
       }
 
       commandManager.setAnnounceProxyCommands(configuration.isAnnounceProxyCommands());
     } catch (Exception e) {
       logger.error("Unable to read/load/save your velocity.toml. The server will shut down.", e);
-      LogManager.shutdown();
+      ConsoleShutdown.shutdown();
       System.exit(1);
     }
   }
@@ -597,11 +598,11 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
     }
 
     Runnable shutdownProcess = () -> {
+      console.stopping();
       logger.info("Shutting down the proxy...");
 
-      // Shutdown the connection manager, this should be
-      // done first to refuse new connections
-      cm.shutdown();
+      // Stop accepting new connections, but keep DNS available to pre-shutdown handlers.
+      cm.closeEndpoints(true);
 
       try {
         eventManager.fire(new ProxyPreShutdownEvent())
@@ -616,6 +617,8 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
         Thread.currentThread().interrupt();
         logger.warn("Interrupted while waiting for ProxyPreShutdownEvent; continuing shutdown.");
       }
+
+      cm.shutdown();
 
       ImmutableList<ConnectedPlayer> players = ImmutableList.copyOf(connectionsByUuid.values());
       for (ConnectedPlayer player : players) {
@@ -653,8 +656,8 @@ public class VelocityServer implements ProxyServer, ForwardingAudience {
         Thread.currentThread().interrupt();
       }
 
-      // Since we manually removed the shutdown hook, we need to handle the shutdown ourselves.
-      LogManager.shutdown();
+      // Log4j's and JLine's own shutdown hooks are disabled; stop logging and restore the terminal.
+      ConsoleShutdown.shutdown();
 
       shutdown = true;
 
